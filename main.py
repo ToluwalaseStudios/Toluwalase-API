@@ -357,7 +357,6 @@ async def download(
             "file_access_retries": 3,
             "concurrent_fragment_downloads": 2,
             "continuedl": True,
-            "overwrites": True,
             # Enforce duration and final file size after metadata/download.
             # yt-dlp's max_filesize and match_filter can silently skip a
             # format and leave an apparently successful extraction with no file.
