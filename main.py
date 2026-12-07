@@ -237,10 +237,9 @@ async def download(
             "concurrent_fragment_downloads": 2,
             "continuedl": True,
             "overwrites": True,
-            "max_filesize": MAX_FILE_MB * 1024 * 1024,
-            "match_filter": yt_dlp.utils.match_filter_func(
-                f"duration > {MAX_DURATION_SECONDS}"
-            ),
+            # Enforce duration and final file size after metadata/download.
+            # yt-dlp's max_filesize and match_filter can silently skip a
+            # format and leave an apparently successful extraction with no file.
             "overwrites": True,
         }
         if format == "mp3":
@@ -263,10 +262,16 @@ async def download(
             })
 
         try:
-            await asyncio.wait_for(
+            info = await asyncio.wait_for(
                 asyncio.to_thread(_download_media, options, media_url),
                 timeout=DOWNLOAD_TIMEOUT,
             )
+            duration = (info or {}).get("duration")
+            if duration and duration > MAX_DURATION_SECONDS:
+                raise RuntimeError(
+                    f"Media is {int(duration)} seconds long; the service limit is "
+                    f"{MAX_DURATION_SECONDS} seconds."
+                )
             # yt-dlp may place the final post-processed file in a nested
             # directory (or change its extension after FFmpeg processing).
             # Search the complete temporary workspace instead of only its root.
@@ -333,20 +338,34 @@ class _DownloadLogger:
 def _download_media(options, url):
     logger = _DownloadLogger()
     options = {**options, "logger": logger, "ignoreerrors": False}
-    with yt_dlp.YoutubeDL(options) as ydl:
-        # extract_info(download=True) returns the extractor result and runs
-        # post-processing in one call, distinguishing no-result from download.
-        info = ydl.extract_info(url, download=True)
 
-    if not info:
+    with yt_dlp.YoutubeDL(options) as ydl:
+        # Separate extraction from download so the service can validate the
+        # actual media metadata before requesting the selected format.
+        info = ydl.extract_info(url, download=False)
+        if not info:
+            raise RuntimeError("The source returned no media metadata.")
+
+        duration = info.get("duration")
+        if duration and duration > MAX_DURATION_SECONDS:
+            raise RuntimeError(
+                f"Media is {int(duration)} seconds long; the service limit is "
+                f"{MAX_DURATION_SECONDS} seconds."
+            )
+
+        # Explicitly process the extracted result with downloading enabled.
+        # This avoids treating a metadata-only extraction as a completed job.
+        processed = ydl.process_ie_result(info, download=True)
+
+    if not processed:
         detail = logger.errors[-1] if logger.errors else (
-            "The source extractor returned no media information."
+            "The extractor returned no processed media result."
         )
         if logger.warnings:
             detail += " Latest warning: " + logger.warnings[-1]
         raise RuntimeError(detail[:500])
 
-    return info
+    return processed
 
 
 @app.get("/console", response_class=HTMLResponse)
