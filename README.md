@@ -5,7 +5,8 @@ A lightweight FastAPI + Docker media search and processing service by **Toluwala
 ## Features
 
 - Health check at `/health`
-- Search endpoint at `/v1/search` (YouTube search results)
+- Search endpoint at `/v1/search` (YouTube and SoundCloud search)
+- Metadata extraction at `/v1/info` for supported public media URLs, without downloading the media
 - Audio extraction to MP3 and video processing to MP4 at `/v1/download`
 - Up to two downloads at a time by default, file-size and duration limits, request timeout, and automatic temporary-file cleanup
 - Required API-key protection for search and download using the `x-api-key` header
@@ -49,12 +50,30 @@ GET /health
 
 ### Search
 
+YouTube (default):
+
 ```http
-GET /v1/search?q=lofi%20study%20music&limit=5
+GET /v1/search?q=lofi%20study%20music&source=youtube&limit=5
 x-api-key: YOUR_API_KEY
 ```
 
-Returns titles, source URLs, duration, uploader, and thumbnail. Search results are references; only download content you have permission to use.
+SoundCloud:
+
+```http
+GET /v1/search?q=lofi%20study%20music&source=soundcloud&limit=5
+x-api-key: YOUR_API_KEY
+```
+
+Returns titles, source URLs, duration, uploader, and thumbnail. Search availability depends on each provider and its current extractor support.
+
+### Metadata extraction
+
+```http
+GET /v1/info?url=ENCODED_PUBLIC_MEDIA_URL
+x-api-key: YOUR_API_KEY
+```
+
+Returns available title, description, duration, uploader, thumbnail, engagement counts, upload date, and source information without downloading the media. It works only where the source has a supported public extractor. Private, login-gated, or access-restricted content is not bypassed.
 
 ### Download audio
 
@@ -70,7 +89,7 @@ GET /v1/download?url=ENCODED_MEDIA_URL&format=mp4
 x-api-key: YOUR_API_KEY
 ```
 
-Supported source domains are explicitly allow-listed in `main.py`. Unsupported sites return HTTP 400. A successful download is returned as a file response.
+Supported source domains are explicitly allow-listed in `main.py`. The allow-list does not guarantee that every URL on a platform is extractable; provider changes, regional restrictions, and login requirements may affect availability. Unsupported sites return HTTP 400. A successful download is returned as a file response.
 
 Interactive API documentation is available at `/docs`.
 
