@@ -2,6 +2,8 @@
 
 A lightweight FastAPI + Docker media search and processing service by **Toluwalase Studios**, designed for deployment on Render.
 
+The Docker build installs the latest yt-dlp pre-release/nightly with its default optional dependencies so extractor fixes arrive on redeploy.
+
 ## Features
 
 - Health check at `/health`
