@@ -235,7 +235,7 @@ async def search_and_download_song(
             try:
                 info = await asyncio.wait_for(
                     asyncio.to_thread(_download_media, options, media_url),
-                    timeout=DOWNLOAD_TIMEOUT,
+                    timeout=max(30, DOWNLOAD_TIMEOUT // 3),
                 )
                 duration = (info or {}).get("duration")
                 if duration and duration > MAX_DURATION_SECONDS:
