@@ -230,8 +230,13 @@ async def download(
             "restrictfilenames": True,
             "outtmpl": output_template,
             "socket_timeout": 20,
-            "retries": 1,
-            "fragment_retries": 1,
+            "retries": 3,
+            "extractor_retries": 3,
+            "fragment_retries": 5,
+            "file_access_retries": 3,
+            "concurrent_fragment_downloads": 2,
+            "continuedl": True,
+            "overwrites": True,
             "max_filesize": MAX_FILE_MB * 1024 * 1024,
             "match_filter": yt_dlp.utils.match_filter_func(
                 f"duration > {MAX_DURATION_SECONDS}"
@@ -240,7 +245,8 @@ async def download(
         }
         if format == "mp3":
             options.update({
-                "format": "bestaudio/best",
+                # Prefer widely compatible audio containers before FFmpeg converts to MP3.
+                "format": "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best",
                 "postprocessors": [{
                     "key": "FFmpegExtractAudio",
                     "preferredcodec": "mp3",
@@ -249,8 +255,11 @@ async def download(
             })
         else:
             options.update({
-                "format": "best[ext=mp4][height<=720]/best[height<=720]/best",
+                # Try a ready-to-play MP4 first, then let FFmpeg merge the best
+                # available video/audio streams within the service's size cap.
+                "format": "best[ext=mp4][height<=720]/best[height<=720]/best[ext=mp4]/best",
                 "merge_output_format": "mp4",
+                "prefer_ffmpeg": True,
             })
 
         try:
