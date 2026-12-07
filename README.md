@@ -12,6 +12,7 @@ The Docker build installs stable FastAPI/Uvicorn requirements, then updates only
 - Search endpoint at `/v1/search` (automatic combined YouTube + SoundCloud search, or either source directly)
 - Metadata extraction at `/v1/info` for supported public media URLs, without downloading the media
 - Audio extraction to MP3 and video processing to MP4 at `/v1/download`
+- Song-name-to-MP3 endpoint at `/v1/song`, which searches SoundCloud and tries multiple matches
 - Up to two downloads at a time by default, file-size and duration limits, request timeout, and automatic temporary-file cleanup
 - Required API-key protection for search and download using the `x-api-key` header
 
@@ -58,7 +59,7 @@ GET /health
 
 ### Search
 
-Automatic search (default; searches YouTube and SoundCloud and combines the results):
+Automatic search (default; searches SoundCloud first, then YouTube, and combines the results):
 
 ```http
 GET /v1/search?q=lofi%20study%20music&source=auto&limit=5
@@ -89,6 +90,17 @@ Returns available title, description, duration, uploader, thumbnail, engagement 
 GET /v1/download?url=ENCODED_MEDIA_URL&format=mp3
 x-api-key: YOUR_API_KEY
 ```
+
+### Search a song and return MP3
+
+For bot commands where a user types a song title instead of supplying a link:
+
+```http
+GET /v1/song?q=SONG_TITLE_AND_ARTIST
+x-api-key: YOUR_API_KEY
+```
+
+This endpoint searches SoundCloud and tries up to three matching tracks, returning the first audio file it can process as an MP3. It is an independent fallback for the song-name workflow; it does not convert a blocked YouTube URL or guarantee that every track is downloadable. Only use it for tracks you own or are authorized to download.
 
 ### Download video
 
