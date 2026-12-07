@@ -41,7 +41,9 @@ SPOTIFY_HOSTS = {"spotify.com", "www.spotify.com", "open.spotify.com"}
 
 
 def require_api_key(provided: str | None):
-    if API_KEY and provided != API_KEY:
+    if not API_KEY:
+        raise HTTPException(status_code=503, detail="Service is not configured yet. Set API_KEY in the hosting environment.")
+    if provided != API_KEY:
         raise HTTPException(status_code=401, detail="A valid x-api-key header is required.")
 
 
