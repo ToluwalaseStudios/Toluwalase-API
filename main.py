@@ -108,7 +108,9 @@ async def search(
         "quiet": True,
         "no_warnings": True,
         "skip_download": True,
-        "extract_flat": False,
+        # Keep search listings flat: one DRM-protected result must not fail the whole search.
+        "extract_flat": "in_playlist",
+        "ignoreerrors": True,
         "noplaylist": True,
         "socket_timeout": 15,
     }
@@ -143,7 +145,7 @@ async def search(
         entries.append({
             "id": item.get("id"),
             "title": item.get("title"),
-            "url": item.get("webpage_url") or item.get("original_url"),
+            "url": item.get("webpage_url") or item.get("original_url") or item.get("url"),
             "duration": item.get("duration"),
             "uploader": item.get("uploader") or item.get("channel"),
             "thumbnail": item.get("thumbnail"),
