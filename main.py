@@ -295,9 +295,32 @@ async def download(
             raise HTTPException(status_code=502, detail=f"Media processing failed: {message}")
 
 
+class _DownloadLogger:
+    """Capture yt-dlp's real extractor errors instead of hiding them behind an empty-file error."""
+    def __init__(self):
+        self.errors = []
+        self.warnings = []
+
+    def debug(self, message):
+        pass
+
+    def warning(self, message):
+        self.warnings.append(str(message))
+
+    def error(self, message):
+        self.errors.append(str(message))
+
+
 def _download_media(options, url):
+    logger = _DownloadLogger()
+    options = {**options, "logger": logger, "ignoreerrors": False}
     with yt_dlp.YoutubeDL(options) as ydl:
-        ydl.download([url])
+        exit_code = ydl.download([url])
+    if exit_code:
+        detail = logger.errors[-1] if logger.errors else "yt-dlp could not extract or download this media."
+        if logger.warnings:
+            detail += " Latest warning: " + logger.warnings[-1]
+        raise RuntimeError(detail[:500])
 
 
 @app.get("/console", response_class=HTMLResponse)
