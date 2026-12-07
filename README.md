@@ -7,7 +7,7 @@ A lightweight FastAPI + Docker media search and processing service by **Toluwala
 - Health check at `/health`
 - Search endpoint at `/v1/search` (YouTube search results)
 - Audio extraction to MP3 and video processing to MP4 at `/v1/download`
-- One download at a time by default, file-size and duration limits, request timeout, and automatic temporary-file cleanup
+- Up to two downloads at a time by default, file-size and duration limits, request timeout, and automatic temporary-file cleanup
 - Required API-key protection for search and download using the `x-api-key` header
 
 ## Responsible use
@@ -30,7 +30,7 @@ Spotify links are not downloadable through this API. Spotify can be used for tra
 | `MAX_FILE_MB` | `100` |
 | `MAX_DURATION_SECONDS` | `1200` |
 | `DOWNLOAD_TIMEOUT` | `180` |
-| `MAX_CONCURRENT_DOWNLOADS` | `1` |
+| `MAX_CONCURRENT_DOWNLOADS` | `2` |
 
 6. Deploy. Render supplies the `PORT` environment variable automatically.
 7. Test `https://YOUR-SERVICE.onrender.com/health`.
@@ -89,7 +89,7 @@ uvicorn main:app --reload
 - `MAX_FILE_MB`: maximum output file size (default 100)
 - `MAX_DURATION_SECONDS`: maximum source duration (default 1200)
 - `DOWNLOAD_TIMEOUT`: maximum processing time in seconds (default 180)
-- `MAX_CONCURRENT_DOWNLOADS`: concurrent downloads (default 1)
+- `MAX_CONCURRENT_DOWNLOADS`: concurrent downloads (default 2)
 
 ## Project
 
