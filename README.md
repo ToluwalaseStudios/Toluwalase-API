@@ -8,7 +8,7 @@ A lightweight FastAPI + Docker media search and processing service by **Toluwala
 - Search endpoint at `/v1/search` (YouTube search results)
 - Audio extraction to MP3 and video processing to MP4 at `/v1/download`
 - One download at a time by default, file-size and duration limits, request timeout, and automatic temporary-file cleanup
-- Optional API-key protection using the `x-api-key` header
+- Required API-key protection for search and download using the `x-api-key` header
 
 ## Responsible use
 
@@ -26,7 +26,7 @@ Spotify links are not downloadable through this API. Spotify can be used for tra
 
 | Key | Value |
 |---|---|
-| `API_KEY` | Set a long, private random value |
+| `API_KEY` | **Required:** set a long, private random value |
 | `MAX_FILE_MB` | `100` |
 | `MAX_DURATION_SECONDS` | `1200` |
 | `DOWNLOAD_TIMEOUT` | `180` |
@@ -39,7 +39,7 @@ Spotify links are not downloadable through this API. Spotify can be used for tra
 
 ## API usage
 
-All endpoints except the root and health check require the `x-api-key` header when `API_KEY` is configured.
+Search and download require the `x-api-key` header. Set `API_KEY` in Render before using them; without it, those endpoints return HTTP 503. Keep the key private.
 
 ### Health
 
@@ -85,7 +85,7 @@ uvicorn main:app --reload
 
 ## Configuration
 
-- `API_KEY`: optional shared key; strongly recommended for a public deployment
+- `API_KEY`: required shared secret for search and downloads
 - `MAX_FILE_MB`: maximum output file size (default 100)
 - `MAX_DURATION_SECONDS`: maximum source duration (default 1200)
 - `DOWNLOAD_TIMEOUT`: maximum processing time in seconds (default 180)
