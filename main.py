@@ -95,7 +95,7 @@ async def health():
 @app.get("/v1/search")
 async def search(
     q: str = Query(..., min_length=2, max_length=160),
-    source: str = Query("youtube", pattern="^(youtube|soundcloud)$"),
+    source: str = Query("auto", pattern="^(auto|youtube|soundcloud)$"),
     limit: int = Query(5, ge=1, le=10),
     x_api_key: str | None = Header(default=None),
 ):
@@ -109,15 +109,33 @@ async def search(
         "no_warnings": True,
         "skip_download": True,
         "extract_flat": False,
-        "default_search": "ytsearch",
         "noplaylist": True,
         "socket_timeout": 15,
     }
-    search_prefix = "ytsearch" if source == "youtube" else "scsearch"
-    try:
-        info = await asyncio.to_thread(_extract_search, options, f"{search_prefix}{limit}:{query}")
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Search provider error: {str(exc)[:240]}")
+    sources = ["youtube", "soundcloud"] if source == "auto" else [source]
+    errors = []
+    info = None
+    used_source = None
+
+    for candidate in sources:
+        prefix = "ytsearch" if candidate == "youtube" else "scsearch"
+        try:
+            info = await asyncio.wait_for(
+                asyncio.to_thread(_extract_search, options, f"{prefix}{limit}:{query}"),
+                timeout=35,
+            )
+            used_source = candidate
+            if (info or {}).get("entries"):
+                break
+        except Exception as exc:
+            errors.append(f"{candidate}: {str(exc)[:160]}")
+
+    if info is None and errors:
+        raise HTTPException(
+            status_code=502,
+            detail="All search providers failed. " + " | ".join(errors),
+        )
+
     entries = []
     for item in (info or {}).get("entries", []):
         if not item:
@@ -131,8 +149,14 @@ async def search(
             "thumbnail": item.get("thumbnail"),
             "source": item.get("extractor_key"),
         })
-    return {"query": query, "source": source, "count": len(entries), "results": entries}
-
+    return {
+        "query": query,
+        "requested_source": source,
+        "source": used_source,
+        "count": len(entries),
+        "results": entries,
+        "provider_warnings": errors,
+    }
 
 @app.get("/v1/info")
 async def media_info(
