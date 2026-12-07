@@ -6,6 +6,8 @@ The Docker build installs stable FastAPI/Uvicorn requirements, then updates only
 
 ## Features
 
+- Browser-based API testing console at `/console`
+- Interactive OpenAPI documentation at `/docs`
 - Health check at `/health`
 - Search endpoint at `/v1/search` (automatic YouTube-to-SoundCloud fallback, or either source directly)
 - Metadata extraction at `/v1/info` for supported public media URLs, without downloading the media
@@ -39,6 +41,10 @@ Spotify links are not downloadable through this API. Spotify can be used for tra
 7. Test `https://YOUR-SERVICE.onrender.com/health`.
 
 **Important:** Free instances have limited memory/CPU and may sleep when idle. Large media conversions can fail or time out. The service uses temporary local storage; files are deleted after the response and should not be treated as permanent storage. Free-tier availability and limits can change.
+
+## Browser testing console
+
+Open `https://YOUR-SERVICE.onrender.com/console` to test health, search, media information, and MP3/MP4 downloads directly in your browser. Enter the same private key configured as `API_KEY` in Render. The console sends it in the `x-api-key` request header and does not save it. The interactive endpoint reference is also available at `/docs`.
 
 ## API usage
 
