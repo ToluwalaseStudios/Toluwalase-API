@@ -175,12 +175,52 @@ async def search(
         "provider_warnings": errors,
     }
 
+def _song_text(value: str) -> str:
+    """Normalize titles and artist names for conservative song matching."""
+    return " ".join(re.findall(r"[a-z0-9]+", (value or "").casefold()))
+
+
+def _song_match_score(query: str, item: dict) -> tuple[float, bool]:
+    """Score a candidate against a title [by artist] query."""
+    requested_title, requested_artist = query, ""
+    match = re.match(r"^\s*(.+?)\s+by\s+(.+?)\s*$", query, flags=re.IGNORECASE)
+    if match:
+        requested_title, requested_artist = match.group(1), match.group(2)
+
+    title = _song_text(item.get("title") or "")
+    uploader = _song_text(item.get("uploader") or item.get("channel") or item.get("artist") or "")
+    artist = _song_text(requested_artist)
+    wanted = _song_text(requested_title)
+    if not title or not wanted:
+        return 0.0, False
+
+    wanted_tokens = set(wanted.split())
+    title_tokens = set(title.split())
+    overlap = len(wanted_tokens & title_tokens) / max(1, len(wanted_tokens))
+    title_exact = title == wanted
+    title_score = 1.0 if title_exact else overlap
+
+    artist_match = False
+    if artist:
+        artist_tokens = set(artist.split())
+        combined = f"{title} {uploader}"
+        artist_match = artist in combined or artist_tokens.issubset(set(combined.split()))
+        # A title that contains both requested title and artist is useful when
+        # SoundCloud's uploader field is a label or distributor.
+        if not artist_match:
+            artist_overlap = len(artist_tokens & set(title.split())) / max(1, len(artist_tokens))
+            artist_match = artist_overlap >= 0.8
+        return (title_score * 0.65 + (0.35 if artist_match else 0.0)), artist_match
+
+    return title_score, True
+
+
 @app.get("/v1/song")
 async def search_and_download_song(
     q: str = Query(..., min_length=2, max_length=160),
     x_api_key: str | None = Header(default=None),
 ):
-    """Search SoundCloud by song name and return the first successfully processed MP3."""
+    """Find a confident title/artist match before attempting an MP3 download."""
     require_api_key(x_api_key)
     query = q.strip()
     if not query:
@@ -198,7 +238,7 @@ async def search_and_download_song(
         }
         try:
             search_info = await asyncio.wait_for(
-                asyncio.to_thread(_extract_search, search_options, f"scsearch5:{query}"),
+                asyncio.to_thread(_extract_search, search_options, f"scsearch10:{query}"),
                 timeout=35,
             )
         except asyncio.TimeoutError:
@@ -206,16 +246,35 @@ async def search_and_download_song(
         except Exception as exc:
             raise HTTPException(status_code=502, detail=f"SoundCloud search failed: {str(exc)[:220]}")
 
+        candidates = []
+        for item in (search_info or {}).get("entries", []):
+            if not item:
+                continue
+            media_url = item.get("webpage_url") or item.get("original_url") or item.get("url")
+            if not media_url:
+                continue
+            score, artist_match = _song_match_score(query, item)
+            candidates.append((score, artist_match, item, media_url))
+
+        # For explicit "title by artist" searches, require evidence for BOTH.
+        # For title-only searches, require a strong title match. Never silently
+        # substitute a merely downloadable but unrelated result.
+        explicit_artist = bool(re.match(r"^\s*.+?\s+by\s+.+?\s*$", query, flags=re.IGNORECASE))
+        minimum_score = 0.78 if explicit_artist else 0.65
         candidates = [
-            item for item in (search_info or {}).get("entries", [])
-            if item and (item.get("webpage_url") or item.get("original_url") or item.get("url"))
+            row for row in candidates
+            if row[0] >= minimum_score and (not explicit_artist or row[1])
         ]
+        candidates.sort(key=lambda row: row[0], reverse=True)
+
         if not candidates:
-            raise HTTPException(status_code=404, detail="No downloadable SoundCloud matches were found for that song.")
+            raise HTTPException(
+                status_code=404,
+                detail="No confident SoundCloud match found for this song. Try the exact title and artist, or use /v1/search to review results.",
+            )
 
         failures = []
-        for index, item in enumerate(candidates[:3], start=1):
-            media_url = item.get("webpage_url") or item.get("original_url") or item.get("url")
+        for index, (score, artist_match, item, media_url) in enumerate(candidates[:3], start=1):
             temp_dir = tempfile.mkdtemp(prefix="toluwalase-song-")
             output_template = str(Path(temp_dir) / "%(title).80s-%(id)s.%(ext)s")
             options = {
@@ -247,6 +306,13 @@ async def search_and_download_song(
                 duration = (info or {}).get("duration")
                 if duration and duration > MAX_DURATION_SECONDS:
                     raise RuntimeError(f"Track exceeds the {MAX_DURATION_SECONDS}-second duration limit.")
+
+                # Re-check the metadata returned by the actual download extractor,
+                # not only the flat search listing, before returning the file.
+                verified_score, verified_artist = _song_match_score(query, info or item)
+                if verified_score < minimum_score or (explicit_artist and not verified_artist):
+                    raise RuntimeError("Downloaded track metadata did not match the requested title and artist.")
+
                 files = [
                     p for p in Path(temp_dir).rglob("*")
                     if p.is_file() and p.suffix.lower() in {".mp3", ".m4a", ".webm"}
@@ -268,7 +334,8 @@ async def search_and_download_song(
                     background=BackgroundTask(cleanup, temp_dir),
                     headers={
                         "Cache-Control": "no-store",
-                        "X-Media-Title": safe_filename(item.get("title") or "Audio", "Audio"),
+                        "X-Media-Title": safe_filename(info.get("title") or item.get("title") or "Audio", "Audio"),
+                        "X-Media-Artist": safe_filename(info.get("uploader") or item.get("uploader") or "", "Unknown"),
                         "X-Media-Source": "SoundCloud",
                     },
                 )
@@ -278,7 +345,7 @@ async def search_and_download_song(
 
         raise HTTPException(
             status_code=502,
-            detail="SoundCloud returned matches, but none could be processed. " + " | ".join(failures),
+            detail="Confident matches were found, but none could be processed or verified. " + " | ".join(failures),
         )
 
 
