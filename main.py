@@ -115,7 +115,7 @@ async def search(
         "noplaylist": True,
         "socket_timeout": 15,
     }
-    sources = ["youtube", "soundcloud"] if source == "auto" else [source]
+    sources = ["soundcloud", "youtube"] if source == "auto" else [source]
     errors = []
     entries = []
     seen_urls = set()
@@ -167,6 +167,113 @@ async def search(
         "results": entries,
         "provider_warnings": errors,
     }
+
+@app.get("/v1/song")
+async def search_and_download_song(
+    q: str = Query(..., min_length=2, max_length=160),
+    x_api_key: str | None = Header(default=None),
+):
+    """Search SoundCloud by song name and return the first successfully processed MP3."""
+    require_api_key(x_api_key)
+    query = q.strip()
+    if not query:
+        raise HTTPException(status_code=400, detail="Song search query cannot be empty.")
+
+    async with download_slots:
+        search_options = {
+            "quiet": True,
+            "no_warnings": True,
+            "skip_download": True,
+            "extract_flat": "in_playlist",
+            "ignoreerrors": True,
+            "noplaylist": True,
+            "socket_timeout": 15,
+        }
+        try:
+            search_info = await asyncio.wait_for(
+                asyncio.to_thread(_extract_search, search_options, f"scsearch5:{query}"),
+                timeout=35,
+            )
+        except asyncio.TimeoutError:
+            raise HTTPException(status_code=504, detail="SoundCloud song search timed out.")
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"SoundCloud search failed: {str(exc)[:220]}")
+
+        candidates = [
+            item for item in (search_info or {}).get("entries", [])
+            if item and (item.get("webpage_url") or item.get("original_url") or item.get("url"))
+        ]
+        if not candidates:
+            raise HTTPException(status_code=404, detail="No downloadable SoundCloud matches were found for that song.")
+
+        failures = []
+        for index, item in enumerate(candidates[:3], start=1):
+            media_url = item.get("webpage_url") or item.get("original_url") or item.get("url")
+            temp_dir = tempfile.mkdtemp(prefix="toluwalase-song-")
+            output_template = str(Path(temp_dir) / "%(title).80s-%(id)s.%(ext)s")
+            options = {
+                "quiet": True,
+                "no_warnings": True,
+                "noplaylist": True,
+                "restrictfilenames": True,
+                "outtmpl": output_template,
+                "socket_timeout": 20,
+                "retries": 2,
+                "extractor_retries": 2,
+                "fragment_retries": 3,
+                "file_access_retries": 2,
+                "concurrent_fragment_downloads": 2,
+                "continuedl": True,
+                "overwrites": True,
+                "format": "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best",
+                "postprocessors": [{
+                    "key": "FFmpegExtractAudio",
+                    "preferredcodec": "mp3",
+                    "preferredquality": "192",
+                }],
+            }
+            try:
+                info = await asyncio.wait_for(
+                    asyncio.to_thread(_download_media, options, media_url),
+                    timeout=DOWNLOAD_TIMEOUT,
+                )
+                duration = (info or {}).get("duration")
+                if duration and duration > MAX_DURATION_SECONDS:
+                    raise RuntimeError(f"Track exceeds the {MAX_DURATION_SECONDS}-second duration limit.")
+                files = [
+                    p for p in Path(temp_dir).rglob("*")
+                    if p.is_file() and p.suffix.lower() in {".mp3", ".m4a", ".webm"}
+                    and not p.name.endswith((".part", ".ytdl", ".temp"))
+                ]
+                if not files:
+                    raise RuntimeError("No processed audio file was created.")
+                result = max(files, key=lambda p: p.stat().st_size)
+                size = result.stat().st_size
+                if size <= 0:
+                    raise RuntimeError("The audio file is empty.")
+                if size > MAX_FILE_MB * 1024 * 1024:
+                    raise RuntimeError(f"Track exceeds the {MAX_FILE_MB} MB file-size limit.")
+                filename = safe_filename(result.stem, f"toluwalase-song-{uuid4().hex[:8]}")
+                return FileResponse(
+                    path=str(result),
+                    media_type="audio/mpeg" if result.suffix.lower() == ".mp3" else "application/octet-stream",
+                    filename=f"{filename}{result.suffix.lower()}",
+                    background=BackgroundTask(cleanup, temp_dir),
+                    headers={
+                        "Cache-Control": "no-store",
+                        "X-Media-Title": safe_filename(item.get("title") or "Audio", "Audio"),
+                        "X-Media-Source": "SoundCloud",
+                    },
+                )
+            except Exception as exc:
+                cleanup(temp_dir)
+                failures.append(f"match {index}: {str(exc)[:140]}")
+
+        raise HTTPException(
+            status_code=502,
+            detail="SoundCloud returned matches, but none could be processed. " + " | ".join(failures),
+        )
+
 
 @app.get("/v1/info")
 async def media_info(
@@ -413,7 +520,7 @@ a{color:var(--deep)}.warning{border-left:4px solid #d89b24;padding:8px 12px;back
 <section class="panel">
 <h2>Search media</h2>
 <label for="query">Song title, artist or search phrase</label><input id="query" placeholder="e.g. song title and artist">
-<label for="source">Search source</label><select id="source"><option value="auto">Automatic (YouTube + SoundCloud)</option><option value="youtube">YouTube</option><option value="soundcloud">SoundCloud</option></select>
+<label for="source">Search source</label><select id="source"><option value="auto">Automatic (SoundCloud first, then YouTube)</option><option value="youtube">YouTube</option><option value="soundcloud">SoundCloud</option></select>
 <div class="actions"><button id="search">Search</button></div>
 </section>
 <section class="panel">
