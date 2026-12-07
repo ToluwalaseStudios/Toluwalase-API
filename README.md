@@ -9,7 +9,7 @@ The Docker build installs stable FastAPI/Uvicorn requirements, then updates only
 - Browser-based API testing console at `/console`
 - Interactive OpenAPI documentation at `/docs`
 - Health check at `/health`
-- Search endpoint at `/v1/search` (automatic YouTube-to-SoundCloud fallback, or either source directly)
+- Search endpoint at `/v1/search` (automatic combined YouTube + SoundCloud search, or either source directly)
 - Metadata extraction at `/v1/info` for supported public media URLs, without downloading the media
 - Audio extraction to MP3 and video processing to MP4 at `/v1/download`
 - Up to two downloads at a time by default, file-size and duration limits, request timeout, and automatic temporary-file cleanup
@@ -58,7 +58,7 @@ GET /health
 
 ### Search
 
-Automatic search (default; tries YouTube, then SoundCloud if YouTube fails or returns no results):
+Automatic search (default; searches YouTube and SoundCloud and combines the results):
 
 ```http
 GET /v1/search?q=lofi%20study%20music&source=auto&limit=5
@@ -72,7 +72,7 @@ GET /v1/search?q=lofi%20study%20music&source=soundcloud&limit=5
 x-api-key: YOUR_API_KEY
 ```
 
-Returns titles, source URLs, duration, uploader, and thumbnail. Use `source=youtube` or `source=soundcloud` to select one provider. Automatic fallback cannot guarantee results when both providers restrict or change access; provider availability depends on current extractor support.
+Returns titles, source URLs, duration, uploader, and thumbnail. Use `source=youtube` or `source=soundcloud` to select one provider. Automatic search gives results from both providers when available, so clients can choose a SoundCloud result if a YouTube result cannot be downloaded. Provider availability depends on current extractor support.
 
 ### Metadata extraction
 
@@ -97,7 +97,7 @@ GET /v1/download?url=ENCODED_MEDIA_URL&format=mp4
 x-api-key: YOUR_API_KEY
 ```
 
-Supported source domains are explicitly allow-listed in `main.py`. The allow-list does not guarantee that every URL on a platform is extractable; provider changes, regional restrictions, and login requirements may affect availability. Unsupported sites return HTTP 400. A successful download is returned as a file response.
+Supported source domains are explicitly allow-listed in `main.py`, including TikTok. TikTok public links may work when yt-dlp can extract them, but this is not guaranteed for every post. The allow-list does not guarantee that every URL on a platform is extractable; provider changes, regional restrictions, bot checks, and login requirements may affect availability. Unsupported sites return HTTP 400. A successful download is returned as a file response.
 
 Interactive API documentation is available at `/docs`.
 
