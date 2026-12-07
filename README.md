@@ -1,1 +1,96 @@
-# Toluwalase-API
+# Toluwalase API
+
+A lightweight FastAPI + Docker media search and processing service by **Toluwalase Studios**, designed for deployment on Render.
+
+## Features
+
+- Health check at `/health`
+- Search endpoint at `/v1/search` (YouTube search results)
+- Audio extraction to MP3 and video processing to MP4 at `/v1/download`
+- One download at a time by default, file-size and duration limits, request timeout, and automatic temporary-file cleanup
+- Optional API-key protection using the `x-api-key` header
+
+## Responsible use
+
+Only use this service for media you own or are authorized to download. Respect copyright and each platform's terms. This service does not bypass DRM, paywalls, private-content restrictions, login requirements, or other access controls. Platform extractors can change or stop working without notice.
+
+Spotify links are not downloadable through this API. Spotify can be used for track identification in a future integration, but Spotify does not provide a general-purpose MP3 download endpoint.
+
+## Deploy on Render
+
+1. Open the Render Dashboard and choose **New → Web Service**.
+2. Connect `ToluwalaseStudios/Toluwalase-API`.
+3. Select **Docker** as the runtime.
+4. Choose the Free instance if available for your account.
+5. Add these environment variables:
+
+| Key | Value |
+|---|---|
+| `API_KEY` | Set a long, private random value |
+| `MAX_FILE_MB` | `100` |
+| `MAX_DURATION_SECONDS` | `1200` |
+| `DOWNLOAD_TIMEOUT` | `180` |
+| `MAX_CONCURRENT_DOWNLOADS` | `1` |
+
+6. Deploy. Render supplies the `PORT` environment variable automatically.
+7. Test `https://YOUR-SERVICE.onrender.com/health`.
+
+**Important:** Free instances have limited memory/CPU and may sleep when idle. Large media conversions can fail or time out. The service uses temporary local storage; files are deleted after the response and should not be treated as permanent storage. Free-tier availability and limits can change.
+
+## API usage
+
+All endpoints except the root and health check require the `x-api-key` header when `API_KEY` is configured.
+
+### Health
+
+```http
+GET /health
+```
+
+### Search
+
+```http
+GET /v1/search?q=lofi%20study%20music&limit=5
+x-api-key: YOUR_API_KEY
+```
+
+Returns titles, source URLs, duration, uploader, and thumbnail. Search results are references; only download content you have permission to use.
+
+### Download audio
+
+```http
+GET /v1/download?url=ENCODED_MEDIA_URL&format=mp3
+x-api-key: YOUR_API_KEY
+```
+
+### Download video
+
+```http
+GET /v1/download?url=ENCODED_MEDIA_URL&format=mp4
+x-api-key: YOUR_API_KEY
+```
+
+Supported source domains are explicitly allow-listed in `main.py`. Unsupported sites return HTTP 400. A successful download is returned as a file response.
+
+Interactive API documentation is available at `/docs`.
+
+## Local development
+
+Requires Python 3.11+ and FFmpeg installed on your machine.
+
+```bash
+pip install -r requirements.txt
+uvicorn main:app --reload
+```
+
+## Configuration
+
+- `API_KEY`: optional shared key; strongly recommended for a public deployment
+- `MAX_FILE_MB`: maximum output file size (default 100)
+- `MAX_DURATION_SECONDS`: maximum source duration (default 1200)
+- `DOWNLOAD_TIMEOUT`: maximum processing time in seconds (default 180)
+- `MAX_CONCURRENT_DOWNLOADS`: concurrent downloads (default 1)
+
+## Project
+
+Built and maintained by **Toluwalase Studios**.
