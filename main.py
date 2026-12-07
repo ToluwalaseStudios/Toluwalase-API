@@ -95,6 +95,7 @@ async def health():
 @app.get("/v1/search")
 async def search(
     q: str = Query(..., min_length=2, max_length=160),
+    source: str = Query("youtube", pattern="^(youtube|soundcloud)$"),
     limit: int = Query(5, ge=1, le=10),
     x_api_key: str | None = Header(default=None),
 ):
@@ -112,8 +113,9 @@ async def search(
         "noplaylist": True,
         "socket_timeout": 15,
     }
+    search_prefix = "ytsearch" if source == "youtube" else "scsearch"
     try:
-        info = await asyncio.to_thread(_extract_search, options, f"ytsearch{limit}:{query}")
+        info = await asyncio.to_thread(_extract_search, options, f"{search_prefix}{limit}:{query}")
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Search provider error: {str(exc)[:240]}")
     entries = []
@@ -129,7 +131,52 @@ async def search(
             "thumbnail": item.get("thumbnail"),
             "source": item.get("extractor_key"),
         })
-    return {"query": query, "count": len(entries), "results": entries}
+    return {"query": query, "source": source, "count": len(entries), "results": entries}
+
+
+@app.get("/v1/info")
+async def media_info(
+    url: str = Query(..., min_length=8, max_length=2000),
+    x_api_key: str | None = Header(default=None),
+):
+    """Extract metadata from a supported public media URL without downloading it."""
+    require_api_key(x_api_key)
+    media_url = validate_url(url)
+    options = {
+        "quiet": True,
+        "no_warnings": True,
+        "skip_download": True,
+        "extract_flat": False,
+        "noplaylist": True,
+        "socket_timeout": 15,
+    }
+    try:
+        info = await asyncio.wait_for(
+            asyncio.to_thread(_extract_search, options, media_url),
+            timeout=30,
+        )
+    except asyncio.TimeoutError:
+        raise HTTPException(status_code=504, detail="Metadata extraction timed out.")
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Metadata provider error: {str(exc)[:240]}")
+    if not info:
+        raise HTTPException(status_code=404, detail="No media metadata was returned for this URL.")
+    return {
+        "id": info.get("id"),
+        "title": info.get("title"),
+        "description": (info.get("description") or "")[:2000],
+        "url": info.get("webpage_url") or media_url,
+        "duration": info.get("duration"),
+        "duration_string": info.get("duration_string"),
+        "uploader": info.get("uploader") or info.get("channel"),
+        "uploader_url": info.get("uploader_url") or info.get("channel_url"),
+        "thumbnail": info.get("thumbnail"),
+        "view_count": info.get("view_count"),
+        "like_count": info.get("like_count"),
+        "upload_date": info.get("upload_date"),
+        "source": info.get("extractor_key") or info.get("extractor"),
+        "is_live": info.get("is_live"),
+    }
 
 
 def _extract_search(options, query):
