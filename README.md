@@ -5,7 +5,7 @@ A lightweight FastAPI + Docker media search and processing service by **Toluwala
 ## Features
 
 - Health check at `/health`
-- Search endpoint at `/v1/search` (YouTube and SoundCloud search)
+- Search endpoint at `/v1/search` (automatic YouTube-to-SoundCloud fallback, or either source directly)
 - Metadata extraction at `/v1/info` for supported public media URLs, without downloading the media
 - Audio extraction to MP3 and video processing to MP4 at `/v1/download`
 - Up to two downloads at a time by default, file-size and duration limits, request timeout, and automatic temporary-file cleanup
@@ -50,10 +50,10 @@ GET /health
 
 ### Search
 
-YouTube (default):
+Automatic search (default; tries YouTube, then SoundCloud if YouTube fails or returns no results):
 
 ```http
-GET /v1/search?q=lofi%20study%20music&source=youtube&limit=5
+GET /v1/search?q=lofi%20study%20music&source=auto&limit=5
 x-api-key: YOUR_API_KEY
 ```
 
@@ -64,7 +64,7 @@ GET /v1/search?q=lofi%20study%20music&source=soundcloud&limit=5
 x-api-key: YOUR_API_KEY
 ```
 
-Returns titles, source URLs, duration, uploader, and thumbnail. Search availability depends on each provider and its current extractor support.
+Returns titles, source URLs, duration, uploader, and thumbnail. Use `source=youtube` or `source=soundcloud` to select one provider. Automatic fallback cannot guarantee results when both providers restrict or change access; provider availability depends on current extractor support.
 
 ### Metadata extraction
 
