@@ -17,7 +17,7 @@ API_KEY = os.getenv("API_KEY", "").strip()
 MAX_FILE_MB = int(os.getenv("MAX_FILE_MB", "100"))
 MAX_DURATION_SECONDS = int(os.getenv("MAX_DURATION_SECONDS", "1200"))
 DOWNLOAD_TIMEOUT = int(os.getenv("DOWNLOAD_TIMEOUT", "180"))
-MAX_CONCURRENT_DOWNLOADS = int(os.getenv("MAX_CONCURRENT_DOWNLOADS", "1"))
+MAX_CONCURRENT_DOWNLOADS = int(os.getenv("MAX_CONCURRENT_DOWNLOADS", "2"))
 
 app = FastAPI(
     title=APP_NAME,
