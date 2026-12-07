@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import yt_dlp
 from fastapi import FastAPI, Header, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from starlette.background import BackgroundTask
 
 APP_NAME = "Toluwalase API"
@@ -82,6 +82,7 @@ async def root():
         "name": APP_NAME,
         "status": "online",
         "docs": "/docs",
+        "console": "/console",
         "health": "/health",
         "version": app.version,
     }
@@ -297,3 +298,80 @@ async def download(
 def _download_media(options, url):
     with yt_dlp.YoutubeDL(options) as ydl:
         ydl.download([url])
+
+
+@app.get("/console", response_class=HTMLResponse)
+async def api_console():
+    """A small browser-based tester for the API's authenticated endpoints."""
+    return HTMLResponse(r"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#087f3d">
+<title>Toluwalase API Console</title>
+<style>
+:root{color-scheme:light;--green:#087f3d;--deep:#05652f;--ink:#14251b;--muted:#718078;--line:#dce8df;--bg:#f5faf6}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,Segoe UI,sans-serif}
+header{background:linear-gradient(120deg,#087f3d,#05652f);color:#fff;padding:28px 18px}
+header .inner,main{max-width:900px;margin:auto}h1{margin:0 0 5px;font-size:26px}header p{margin:0;opacity:.9}
+main{padding:20px 16px 48px}.panel{background:#fff;border:1px solid var(--line);border-radius:15px;padding:18px;margin:0 0 15px;box-shadow:0 3px 12px #163b2110}
+h2{font-size:18px;margin:0 0 12px}label{display:block;font-weight:650;margin:10px 0 5px}
+input,select{width:100%;padding:12px;border:1px solid #cbd9cf;border-radius:9px;background:#fff;color:var(--ink);font:inherit}
+button{border:0;border-radius:9px;background:var(--green);color:#fff;padding:11px 15px;font:inherit;font-weight:650;margin:10px 6px 0 0;cursor:pointer}
+button.secondary{background:#eaf5ed;color:var(--deep)}button:disabled{opacity:.55;cursor:wait}
+.actions{display:flex;flex-wrap:wrap;gap:5px}.status{font-weight:700;margin-left:8px}.ok{color:#087f3d}.bad{color:#b42318}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#101b14;color:#e5f4e9;padding:14px;border-radius:10px;min-height:60px;max-height:360px;overflow:auto}
+.small{font-size:13px;color:var(--muted)}.chips{display:flex;gap:7px;flex-wrap:wrap}.chip{background:#eaf5ed;color:#075d2d;padding:5px 9px;border-radius:99px;font-size:13px}
+a{color:var(--deep)}.warning{border-left:4px solid #d89b24;padding:8px 12px;background:#fff9e9;border-radius:5px}
+</style>
+</head>
+<body>
+<header><div class="inner"><h1>Toluwalase API Console</h1><p>Test the API directly from your browser.</p></div></header>
+<main>
+<section class="panel">
+<h2>Connection and API key</h2>
+<div class="small">Your key is used only in requests from this page. It is not saved or sent anywhere except this API.</div>
+<label for="key">Private API key</label><input id="key" type="password" autocomplete="off" placeholder="Enter the same value configured as API_KEY on Render">
+<div class="actions"><button id="health">Check API health</button><a href="/docs"><button class="secondary" type="button">Open API documentation</button></a><span id="healthStatus" class="status"></span></div>
+</section>
+<section class="panel">
+<h2>Search media</h2>
+<label for="query">Song title, artist or search phrase</label><input id="query" placeholder="e.g. song title and artist">
+<label for="source">Search source</label><select id="source"><option value="auto">Automatic (YouTube, then SoundCloud)</option><option value="youtube">YouTube</option><option value="soundcloud">SoundCloud</option></select>
+<div class="actions"><button id="search">Search</button></div>
+</section>
+<section class="panel">
+<h2>Inspect a media link</h2>
+<label for="url">Public media URL</label><input id="url" type="url" placeholder="https://www.facebook.com/...">
+<div class="actions"><button id="info">Get media information</button></div>
+</section>
+<section class="panel">
+<h2>Download a media link</h2>
+<label for="format">Output format</label><select id="format"><option value="mp4">MP4 video</option><option value="mp3">MP3 audio</option></select>
+<div class="actions"><button id="download">Download media file</button></div>
+<p class="small">The service's file-size, duration, source and platform restrictions still apply.</p>
+</section>
+<section class="panel">
+<h2>API response</h2><div id="message" class="small">Results and errors will appear here.</div><pre id="output">Ready.</pre>
+</section>
+<section class="panel">
+<h2>Sources currently allowed by the API</h2>
+<div class="chips">
+<span class="chip">YouTube</span><span class="chip">SoundCloud</span><span class="chip">Facebook</span><span class="chip">Instagram</span><span class="chip">TikTok</span><span class="chip">X / Twitter</span><span class="chip">Audiomack</span><span class="chip">Vimeo</span>
+</div>
+<p class="small">An allowed domain does not guarantee every post will work. Private, login-protected, DRM-protected and restricted content is not supported.</p>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+function show(value,message){$("output").textContent=typeof value==="string"?value:JSON.stringify(value,null,2);$("message").textContent=message||"";}
+function keyHeaders(){const key=$("key").value.trim();if(!key)throw new Error("Enter your private API key first.");return {"x-api-key":key};}
+async function callJson(path){const res=await fetch(path,{headers:keyHeaders()});let data;try{data=await res.json()}catch{data={detail:await res.text()}}if(!res.ok)throw new Error(data.detail||("HTTP "+res.status));return data;}
+$("health").addEventListener("click",async()=>{const b=$("health");b.disabled=true;try{const r=await fetch("/health");const data=await r.json();show(data,"Health check completed.");$("healthStatus").textContent="Online";$("healthStatus").className="status ok";}catch(e){show(String(e),"Health check failed.");$("healthStatus").textContent="Unavailable";$("healthStatus").className="status bad";}finally{b.disabled=false;}});
+$("search").addEventListener("click",async()=>{const q=$("query").value.trim();if(!q)return show("Enter a search phrase.","Search not started.");const p=new URLSearchParams({q,source:$("source").value,limit:"8"});try{show(await callJson("/v1/search?"+p),"Search completed.");}catch(e){show(String(e),"Search failed.");}});
+$("info").addEventListener("click",async()=>{const url=$("url").value.trim();if(!url)return show("Enter a media URL.","Info request not started.");const p=new URLSearchParams({url});try{show(await callJson("/v1/info?"+p),"Metadata request completed.");}catch(e){show(String(e),"Metadata request failed.");}});
+$("download").addEventListener("click",async()=>{const url=$("url").value.trim();if(!url)return show("Enter a media URL.","Download not started.");const b=$("download");b.disabled=true;try{const p=new URLSearchParams({url,format:$("format").value});const res=await fetch("/v1/download?"+p,{headers:keyHeaders()});if(!res.ok){let d;try{d=await res.json()}catch{d={detail:await res.text()}}throw new Error(d.detail||("HTTP "+res.status));}const blob=await res.blob();const disposition=res.headers.get("content-disposition")||"";const match=disposition.match(/filename="?([^";]+)"?/i);const name=match?match[1]:( $("format").value==="mp3"?"toluwalase-audio.mp3":"toluwalase-video.mp4");const objectUrl=URL.createObjectURL(blob);const a=document.createElement("a");a.href=objectUrl;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(objectUrl),30000);show({status:"downloaded",filename:name,size_bytes:blob.size,content_type:blob.type},"Download completed in your browser.");}catch(e){show(String(e),"Download failed.");}finally{b.disabled=false;}});
+</script>
+</body>
+</html>""")
