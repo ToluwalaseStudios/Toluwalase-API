@@ -117,9 +117,13 @@ async def search(
     }
     sources = ["youtube", "soundcloud"] if source == "auto" else [source]
     errors = []
-    info = None
-    used_source = None
+    entries = []
+    seen_urls = set()
+    successful_sources = []
 
+    # In automatic mode, query both providers instead of stopping after
+    # YouTube returns results. This gives clients SoundCloud alternatives
+    # when a YouTube URL is unavailable to the server.
     for candidate in sources:
         prefix = "ytsearch" if candidate == "youtube" else "scsearch"
         try:
@@ -127,35 +131,38 @@ async def search(
                 asyncio.to_thread(_extract_search, options, f"{prefix}{limit}:{query}"),
                 timeout=35,
             )
-            used_source = candidate
-            if (info or {}).get("entries"):
-                break
+            provider_entries = (info or {}).get("entries", [])
+            if provider_entries:
+                successful_sources.append(candidate)
+            for item in provider_entries:
+                if not item:
+                    continue
+                item_url = item.get("webpage_url") or item.get("original_url") or item.get("url")
+                if not item_url or item_url in seen_urls:
+                    continue
+                seen_urls.add(item_url)
+                entries.append({
+                    "id": item.get("id"),
+                    "title": item.get("title"),
+                    "url": item_url,
+                    "duration": item.get("duration"),
+                    "uploader": item.get("uploader") or item.get("channel"),
+                    "thumbnail": item.get("thumbnail"),
+                    "source": item.get("extractor_key") or candidate,
+                })
         except Exception as exc:
             errors.append(f"{candidate}: {str(exc)[:160]}")
 
-    if info is None and errors:
+    if not entries and errors:
         raise HTTPException(
             status_code=502,
             detail="All search providers failed. " + " | ".join(errors),
         )
 
-    entries = []
-    for item in (info or {}).get("entries", []):
-        if not item:
-            continue
-        entries.append({
-            "id": item.get("id"),
-            "title": item.get("title"),
-            "url": item.get("webpage_url") or item.get("original_url") or item.get("url"),
-            "duration": item.get("duration"),
-            "uploader": item.get("uploader") or item.get("channel"),
-            "thumbnail": item.get("thumbnail"),
-            "source": item.get("extractor_key") or used_source,
-        })
     return {
         "query": query,
         "requested_source": source,
-        "source": used_source,
+        "source": source if source != "auto" else successful_sources,
         "count": len(entries),
         "results": entries,
         "provider_warnings": errors,
@@ -406,7 +413,7 @@ a{color:var(--deep)}.warning{border-left:4px solid #d89b24;padding:8px 12px;back
 <section class="panel">
 <h2>Search media</h2>
 <label for="query">Song title, artist or search phrase</label><input id="query" placeholder="e.g. song title and artist">
-<label for="source">Search source</label><select id="source"><option value="auto">Automatic (YouTube, then SoundCloud)</option><option value="youtube">YouTube</option><option value="soundcloud">SoundCloud</option></select>
+<label for="source">Search source</label><select id="source"><option value="auto">Automatic (YouTube + SoundCloud)</option><option value="youtube">YouTube</option><option value="soundcloud">SoundCloud</option></select>
 <div class="actions"><button id="search">Search</button></div>
 </section>
 <section class="panel">
