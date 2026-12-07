@@ -267,12 +267,22 @@ async def download(
                 asyncio.to_thread(_download_media, options, media_url),
                 timeout=DOWNLOAD_TIMEOUT,
             )
+            # yt-dlp may place the final post-processed file in a nested
+            # directory (or change its extension after FFmpeg processing).
+            # Search the complete temporary workspace instead of only its root.
+            supported_extensions = {".mp3", ".mp4", ".m4a", ".webm", ".mkv"}
             files = [
-                p for p in Path(temp_dir).iterdir()
-                if p.is_file() and p.suffix.lower() in {".mp3", ".mp4", ".m4a", ".webm", ".mkv"}
+                p for p in Path(temp_dir).rglob("*")
+                if p.is_file() and p.suffix.lower() in supported_extensions
+                and not p.name.endswith((".part", ".ytdl", ".temp"))
             ]
             if not files:
-                raise RuntimeError("The source did not produce a supported media file.")
+                raise RuntimeError(
+                    "yt-dlp completed without creating an MP3/MP4 media file. "
+                    "The extractor may have returned metadata only, rejected the "
+                    "requested format, or the source may require access the service "
+                    "does not have. Check /v1/info for this URL."
+                )
             result = max(files, key=lambda p: p.stat().st_size)
             size = result.stat().st_size
             if size > MAX_FILE_MB * 1024 * 1024:
@@ -324,12 +334,19 @@ def _download_media(options, url):
     logger = _DownloadLogger()
     options = {**options, "logger": logger, "ignoreerrors": False}
     with yt_dlp.YoutubeDL(options) as ydl:
-        exit_code = ydl.download([url])
-    if exit_code:
-        detail = logger.errors[-1] if logger.errors else "yt-dlp could not extract or download this media."
+        # extract_info(download=True) returns the extractor result and runs
+        # post-processing in one call, distinguishing no-result from download.
+        info = ydl.extract_info(url, download=True)
+
+    if not info:
+        detail = logger.errors[-1] if logger.errors else (
+            "The source extractor returned no media information."
+        )
         if logger.warnings:
             detail += " Latest warning: " + logger.warnings[-1]
         raise RuntimeError(detail[:500])
+
+    return info
 
 
 @app.get("/console", response_class=HTMLResponse)
