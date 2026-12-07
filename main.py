@@ -149,7 +149,7 @@ async def search(
             "duration": item.get("duration"),
             "uploader": item.get("uploader") or item.get("channel"),
             "thumbnail": item.get("thumbnail"),
-            "source": item.get("extractor_key"),
+            "source": item.get("extractor_key") or used_source,
         })
     return {
         "query": query,
