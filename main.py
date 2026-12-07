@@ -121,37 +121,44 @@ async def search(
     seen_urls = set()
     successful_sources = []
 
-    # In automatic mode, query both providers instead of stopping after
-    # YouTube returns results. This gives clients SoundCloud alternatives
-    # when a YouTube URL is unavailable to the server.
-    for candidate in sources:
+    # Query providers concurrently to reduce total search latency. Gather
+    # preserves the requested provider order (SoundCloud before YouTube).
+    async def search_provider(candidate):
         prefix = "ytsearch" if candidate == "youtube" else "scsearch"
         try:
             info = await asyncio.wait_for(
                 asyncio.to_thread(_extract_search, options, f"{prefix}{limit}:{query}"),
                 timeout=35,
             )
-            provider_entries = (info or {}).get("entries", [])
-            if provider_entries:
-                successful_sources.append(candidate)
-            for item in provider_entries:
-                if not item:
-                    continue
-                item_url = item.get("webpage_url") or item.get("original_url") or item.get("url")
-                if not item_url or item_url in seen_urls:
-                    continue
-                seen_urls.add(item_url)
-                entries.append({
-                    "id": item.get("id"),
-                    "title": item.get("title"),
-                    "url": item_url,
-                    "duration": item.get("duration"),
-                    "uploader": item.get("uploader") or item.get("channel"),
-                    "thumbnail": item.get("thumbnail"),
-                    "source": item.get("extractor_key") or candidate,
-                })
+            return candidate, (info or {}).get("entries", []), None
         except Exception as exc:
-            errors.append(f"{candidate}: {str(exc)[:160]}")
+            return candidate, [], str(exc)[:160]
+
+    provider_results = await asyncio.gather(
+        *(search_provider(candidate) for candidate in sources)
+    )
+    for candidate, provider_entries, error in provider_results:
+        if error:
+            errors.append(f"{candidate}: {error}")
+            continue
+        if provider_entries:
+            successful_sources.append(candidate)
+        for item in provider_entries:
+            if not item:
+                continue
+            item_url = item.get("webpage_url") or item.get("original_url") or item.get("url")
+            if not item_url or item_url in seen_urls:
+                continue
+            seen_urls.add(item_url)
+            entries.append({
+                "id": item.get("id"),
+                "title": item.get("title"),
+                "url": item_url,
+                "duration": item.get("duration"),
+                "uploader": item.get("uploader") or item.get("channel"),
+                "thumbnail": item.get("thumbnail"),
+                "source": item.get("extractor_key") or candidate,
+            })
 
     if not entries and errors:
         raise HTTPException(
